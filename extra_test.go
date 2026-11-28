@@ -1,0 +1,183 @@
+package eventlog
+
+import (
+	"bytes"
+	"encoding/json"
+	"flag"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+var update = flag.Bool("update", false, "rewrite the golden files in testdata")
+
+func TestKnownKind(t *testing.T) {
+	for _, k := range []string{
+		KindCreated, KindTransition, KindField, KindCount, KindFinding, KindFindingStatus,
+		KindNote, KindParent, KindExternal, KindTrackerSync, KindTrackerReport, KindTrackerPush,
+	} {
+		if !KnownKind(k) {
+			t.Errorf("KnownKind(%q) = false", k)
+		}
+	}
+	for _, k := range []string{"", "usage", "Created"} {
+		if KnownKind(k) {
+			t.Errorf("KnownKind(%q) = true", k)
+		}
+	}
+}
+
+func TestValidStatus(t *testing.T) {
+	for _, s := range []string{StatusOpen, StatusFixed, StatusWontfix, StatusDeferred} {
+		if !ValidStatus(s) {
+			t.Errorf("ValidStatus(%q) = false", s)
+		}
+	}
+	for _, s := range []string{"", "closed", "OPEN"} {
+		if ValidStatus(s) {
+			t.Errorf("ValidStatus(%q) = true", s)
+		}
+	}
+}
+
+func TestValidReport(t *testing.T) {
+	st := &ReportStatus{From: "a", To: "b"}
+	if !ValidReport(TrackerReportData{Kind: "github", Key: "1", Status: st}) {
+		t.Error("report with status rejected")
+	}
+	if !ValidReport(TrackerReportData{Kind: "github", Key: "1", Comment: &ReportComment{}}) {
+		t.Error("report with comment rejected")
+	}
+	for _, d := range []TrackerReportData{
+		{Key: "1", Status: st}, {Kind: "github", Status: st}, {Kind: "github", Key: "1"},
+	} {
+		if ValidReport(d) {
+			t.Errorf("ValidReport(%+v) = true", d)
+		}
+	}
+}
+
+func TestValidPush(t *testing.T) {
+	if !ValidPush(TrackerPushData{Marker: "m", Kind: "github"}) {
+		t.Error("valid push rejected")
+	}
+	for _, d := range []TrackerPushData{{Marker: "m"}, {Kind: "github"}, {}} {
+		if ValidPush(d) {
+			t.Errorf("ValidPush(%+v) = true", d)
+		}
+	}
+}
+
+func TestFindFinding(t *testing.T) {
+	fs := []Finding{{ID: "F1", Short: "f-1"}, {ID: "F2", Short: "f-2"}}
+	for ref, want := range map[string]int{"F1": 0, "f-2": 1, "F2": 1, "nope": -1, "": -1} {
+		if got := FindFinding(fs, ref); got != want {
+			t.Errorf("FindFinding(%q) = %d, want %d", ref, got, want)
+		}
+	}
+}
+
+func TestNewEvent(t *testing.T) {
+	e, err := NewEvent(KindCount, CountData{Counter: "round", By: 1})
+	if err != nil || e.Kind != KindCount || string(e.Data) != `{"counter":"round","by":1}` {
+		t.Fatalf("got %+v, %v", e, err)
+	}
+	if _, err := NewEvent(KindField, FieldData{Name: "x", Value: make(chan int)}); err == nil {
+		t.Fatal("unmarshallable payload accepted")
+	}
+}
+
+// goldenEvents is a fully populated event of every kind.
+func goldenEvents(t *testing.T) map[string]Event {
+	t.Helper()
+	at := time.Date(2026, 11, 22, 10, 30, 0, 0, time.UTC)
+	ext := ExternalData{
+		Kind: "github", Host: "github.com", Project: "o/r", Key: "7", URL: "https://github.com/o/r/issues/7",
+		Type: "issue", Owned: []string{"title", "body"}, ParentKey: "3",
+	}
+	snap := TrackerSyncData{At: at, Rev: "r1", Values: map[string]any{"title": "T"}}
+	payloads := map[string]any{
+		KindCreated: CreatedData{
+			Short: "t-0001", Slug: "add-parser", Title: "Add parser", Body: "body", Branch: "task/t-0001",
+			Fields: map[string]any{"size": "s"}, Workflow: WorkflowRef{Name: "basic", Version: 1},
+			State: "todo", Parent: "P1", External: &ext, Snapshot: &snap,
+		},
+		KindTransition: TransitionData{From: "doing", To: "review", Sha: "abc", PR: 12, Reason: "why"},
+		KindField:      FieldData{Name: "owner", Value: "andrew"},
+		KindCount:      CountData{Counter: "round", By: 2},
+		KindFinding: FindingData{
+			ID: "F1", Short: "f-0001", Severity: "high", Key: "high|a.go|x", Summary: "x",
+			Path: "a.go:3", Fields: map[string]any{"k": "v"},
+		},
+		KindFindingStatus: FindingStatusData{Finding: "F1", Status: StatusFixed},
+		KindNote:          NoteData{ID: "N1", Short: "n-0001", Kind: "decision", Text: "keep it"},
+		KindParent:        ParentData{Task: "P1"},
+		KindExternal:      ext,
+		KindTrackerSync:   snap,
+		KindTrackerReport: TrackerReportData{
+			Kind: "github", Key: "7", At: at,
+			Status:  &ReportStatus{From: "open", To: "closed", Asked: "close"},
+			Comment: &ReportComment{Kind: "pr", ID: "c1", Digest: "deadbeef"},
+		},
+		KindTrackerPush: TrackerPushData{Marker: "m", Kind: "github", Host: "github.com", Project: "o/r"},
+	}
+	out := map[string]Event{}
+	for kind, p := range payloads {
+		e, err := NewEvent(kind, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.V, e.ID, e.Seq, e.Time, e.Actor = Version, "01JD0000000000000000000001", 3, at, "andrew"
+		e.Cause = &Cause{Event: "01JD0000000000000000000000", Hook: "on-review", Depth: 1}
+		e.Once = "once-1"
+		out[kind] = e
+	}
+	return out
+}
+
+func checkGolden(t *testing.T, name string, v any) {
+	t.Helper()
+	got, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join("testdata", name+".json")
+	if *update {
+		if err := os.WriteFile(path, got, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Errorf("%s: JSON differs from golden\n got: %s\nwant: %s", name, got, want)
+	}
+}
+
+func TestGoldenJSON(t *testing.T) {
+	events := goldenEvents(t)
+	if len(events) != 12 {
+		t.Fatalf("%d kinds, want 12", len(events))
+	}
+	for kind, e := range events {
+		t.Run("event-"+kind, func(t *testing.T) { checkGolden(t, "event-"+kind, e) })
+	}
+	// Fold a log of them for the Task, Finding and Note.
+	log := []Event{events[KindCreated]}
+	for i, kind := range []string{KindTransition, KindCount, KindFinding, KindNote, KindTrackerSync} {
+		e := events[kind]
+		e.Seq, e.ID = i+4, "01JD000000000000000000000"+string(rune('2'+i))
+		log = append(log, e)
+	}
+	log[0].Seq = 1
+	task, findings, notes, skipped := Fold(log)
+	if skipped != 0 || len(findings) != 1 || len(notes) != 1 {
+		t.Fatalf("fold: skipped %d, %d findings, %d notes", skipped, len(findings), len(notes))
+	}
+	t.Run("task", func(t *testing.T) { checkGolden(t, "task", task) })
+	t.Run("finding", func(t *testing.T) { checkGolden(t, "finding", findings[0]) })
+	t.Run("note", func(t *testing.T) { checkGolden(t, "note", notes[0]) })
+}
