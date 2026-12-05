@@ -55,3 +55,35 @@ func TestClaimFields(t *testing.T) {
 		t.Fatalf("%+v", c)
 	}
 }
+
+func TestClaimIDReuse(t *testing.T) {
+	c := func(id, prev string) ClaimData { return ClaimData{Action: "claim", ID: id, Holder: "h", Prev: prev} }
+	to := func(id, prev string) ClaimData { return ClaimData{Action: "take-over", ID: id, Holder: "h", Prev: prev} }
+	rel := func(id string) ClaimData { return ClaimData{Action: "release", ID: id} }
+	tests := []struct {
+		name    string
+		in      []ClaimData
+		current string
+	}{
+		{"take-over reusing current id", []ClaimData{c("A", ""), to("A", "A")}, "A"},
+		{"claim reusing released id", []ClaimData{c("A", ""), rel("A"), c("A", "")}, ""},
+		{"take-over reusing taken-over id", []ClaimData{c("A", ""), to("B", "A"), to("A", "B")}, "B"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			evs := []Event{createdEv(t)}
+			for i, d := range tc.in {
+				evs = append(evs, claimEv(t, i+2, d))
+			}
+			task, _, _, skipped := Fold(evs)
+			got := ""
+			if task.Claim != nil {
+				got = task.Claim.ID
+			}
+			want := 1
+			if got != tc.current || skipped != want {
+				t.Errorf("current=%q skipped=%d", got, skipped)
+			}
+		})
+	}
+}
