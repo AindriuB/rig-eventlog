@@ -177,7 +177,7 @@ func apply(task *Task, findings *[]Finding, notes *[]Note, e Event) bool {
 		*findings = append(*findings, Finding{
 			ID: d.ID, Short: d.Short, Task: task.ID, Severity: d.Severity,
 			Status: StatusOpen, Key: d.Key, Summary: d.Summary, Path: d.Path,
-			Fields: d.Fields, Counters: maps.Clone(task.Counters),
+			Fields: d.Fields, Counters: maps.Clone(task.Counters), Sha: d.Sha,
 			Created: e.Time, Updated: e.Time,
 		})
 	case KindFindingStatus:
@@ -197,9 +197,45 @@ func apply(task *Task, findings *[]Finding, notes *[]Note, e Event) bool {
 			return false
 		}
 		*notes = append(*notes, Note{
-			ID: d.ID, Short: d.Short, Task: task.ID, Kind: d.Kind, Text: d.Text,
+			ID: d.ID, Short: d.Short, Task: task.ID, Kind: d.Kind, Text: d.Text, Sha: d.Sha,
 			Created: e.Time,
 		})
+	case KindEval:
+		var d EvalData
+		if !decode(e, &d) || task.ID == "" || d.ID == "" || d.Stage == "" || d.Verdict == "" || d.Sha == "" {
+			return false
+		}
+		for _, x := range task.Evals {
+			if x.ID == d.ID {
+				return false
+			}
+		}
+		task.Evals = append(task.Evals, Eval{EvalData: d, Task: task.ID, Actor: e.Actor, Created: e.Time})
+	case KindClaim:
+		var d ClaimData
+		if !decode(e, &d) || task.ID == "" || d.ID == "" {
+			return false
+		}
+		cur := task.Claim
+		switch d.Action {
+		case ClaimActionClaim:
+			if !((cur == nil && d.Prev == "") || (cur != nil && d.Prev == cur.ID)) {
+				return false
+			}
+		case ClaimActionTakeOver:
+			if cur == nil || d.Prev != cur.ID {
+				return false
+			}
+		case ClaimActionRelease:
+			if cur == nil || d.ID != cur.ID {
+				return false
+			}
+			task.Claim = nil
+			return true
+		default:
+			return false
+		}
+		task.Claim = &Claim{ID: d.ID, Holder: d.Holder, Sha: d.Sha, Since: e.Time, Actor: e.Actor}
 	default:
 		return false
 	}

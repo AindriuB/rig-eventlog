@@ -53,7 +53,11 @@ type Task struct {
 	OpenFindings int            `json:"openFindings"`
 	// Skipped counts log lines and events rig could not read; the task's
 	// state is then only what the readable part says.
-	Skipped int       `json:"skipped,omitempty"`
+	Skipped int `json:"skipped,omitempty"`
+	// Evals holds every eval in log order, superseded ones included.
+	Evals []Eval `json:"evals,omitempty"`
+	// Claim is the current claim, or nil.
+	Claim   *Claim    `json:"claim,omitempty"`
 	Created time.Time `json:"created"`
 	Updated time.Time `json:"updated"`
 }
@@ -87,6 +91,7 @@ type Finding struct {
 	Fields   map[string]any `json:"fields,omitempty"`
 	// Counters are the task's counters when the finding was added.
 	Counters map[string]int `json:"counters"`
+	Sha      string         `json:"sha,omitempty"`
 	Created  time.Time      `json:"created"`
 	Updated  time.Time      `json:"updated"`
 }
@@ -99,5 +104,24 @@ type Note struct {
 	Task    string    `json:"task,omitempty"`
 	Kind    string    `json:"kind"`
 	Text    string    `json:"text"`
+	Sha     string    `json:"sha,omitempty"`
 	Created time.Time `json:"created"`
+}
+
+// Eval is an evaluation result: EvalData plus the task, the writer and the
+// event time.
+type Eval struct {
+	EvalData
+	Task    string    `json:"task"`
+	Actor   string    `json:"actor"`
+	Created time.Time `json:"created"`
+}
+
+// Claim is a task's current claim.
+type Claim struct {
+	ID     string    `json:"id"`
+	Holder string    `json:"holder"`
+	Sha    string    `json:"sha,omitempty"`
+	Since  time.Time `json:"since"`
+	Actor  string    `json:"actor"`
 }
