@@ -34,9 +34,10 @@ func Fold(events []Event) (Task, []Finding, []Note, int) {
 		findings []Finding
 		notes    []Note
 		skipped  int
+		claimed  = map[string]bool{} // every claim id the task has used
 	)
 	for _, e := range sorted {
-		if e.V != Version || !KnownKind(e.Kind) || !apply(&task, &findings, &notes, e) {
+		if e.V != Version || !KnownKind(e.Kind) || !apply(&task, &findings, &notes, claimed, e) {
 			skipped++
 			continue
 		}
@@ -61,7 +62,7 @@ func Fold(events []Event) (Task, []Finding, []Note, int) {
 
 // apply folds one event into the task, findings and notes. It returns false
 // when the payload does not parse or names something that does not exist.
-func apply(task *Task, findings *[]Finding, notes *[]Note, e Event) bool {
+func apply(task *Task, findings *[]Finding, notes *[]Note, claimed map[string]bool, e Event) bool {
 	switch e.Kind {
 	case KindCreated:
 		var d CreatedData
@@ -217,6 +218,10 @@ func apply(task *Task, findings *[]Finding, notes *[]Note, e Event) bool {
 			return false
 		}
 		cur := task.Claim
+		// A fenced-out worker must not pass fencing again with a reused id.
+		if d.Action != ClaimActionRelease && claimed[d.ID] {
+			return false
+		}
 		switch d.Action {
 		case ClaimActionClaim:
 			if !((cur == nil && d.Prev == "") || (cur != nil && d.Prev == cur.ID)) {
@@ -235,6 +240,7 @@ func apply(task *Task, findings *[]Finding, notes *[]Note, e Event) bool {
 		default:
 			return false
 		}
+		claimed[d.ID] = true
 		task.Claim = &Claim{ID: d.ID, Holder: d.Holder, Sha: d.Sha, Since: e.Time, Actor: e.Actor}
 	default:
 		return false

@@ -58,7 +58,9 @@ func TestClaimFields(t *testing.T) {
 
 func TestClaimIDReuse(t *testing.T) {
 	c := func(id, prev string) ClaimData { return ClaimData{Action: "claim", ID: id, Holder: "h", Prev: prev} }
-	to := func(id, prev string) ClaimData { return ClaimData{Action: "take-over", ID: id, Holder: "h", Prev: prev} }
+	to := func(id, prev string) ClaimData {
+		return ClaimData{Action: "take-over", ID: id, Holder: "h", Prev: prev}
+	}
 	rel := func(id string) ClaimData { return ClaimData{Action: "release", ID: id} }
 	tests := []struct {
 		name    string
