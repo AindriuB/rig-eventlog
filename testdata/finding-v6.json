@@ -1,0 +1,1 @@
+{"id":"F1","short":"f-0001","task":"01JD0000000000000000000001","severity":"high","status":"open","key":"high|a.go|x","summary":"x","path":"a.go:3","fields":{"k":"v"},"counters":{"round":2},"sha":"abc","created":"2026-11-22T10:30:00Z","updated":"2026-11-22T10:30:00Z"}

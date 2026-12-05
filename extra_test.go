@@ -6,9 +6,13 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
+
+// v6 marks golden entries for fields added after the first wire format.
+const v6 = "-v6"
 
 var update = flag.Bool("update", false, "rewrite the golden files in testdata")
 
@@ -103,15 +107,15 @@ func goldenEvents(t *testing.T) map[string]Event {
 			Fields: map[string]any{"size": "s"}, Workflow: WorkflowRef{Name: "basic", Version: 1},
 			State: "todo", Parent: "P1", External: &ext, Snapshot: &snap,
 		},
-		KindTransition: TransitionData{From: "doing", To: "review", Sha: "abc", PR: 12, Reason: "why", Claim: "C1"},
+		KindTransition: TransitionData{From: "doing", To: "review", Sha: "abc", PR: 12, Reason: "why"},
 		KindField:      FieldData{Name: "owner", Value: "andrew"},
-		KindCount:      CountData{Counter: "round", By: 2, Reason: "again", Claim: "C1"},
+		KindCount:      CountData{Counter: "round", By: 2},
 		KindFinding: FindingData{
 			ID: "F1", Short: "f-0001", Severity: "high", Key: "high|a.go|x", Summary: "x",
-			Path: "a.go:3", Fields: map[string]any{"k": "v"}, Sha: "abc",
+			Path: "a.go:3", Fields: map[string]any{"k": "v"},
 		},
 		KindFindingStatus: FindingStatusData{Finding: "F1", Status: StatusFixed},
-		KindNote:          NoteData{ID: "N1", Short: "n-0001", Kind: "decision", Text: "keep it", Sha: "abc"},
+		KindNote:          NoteData{ID: "N1", Short: "n-0001", Kind: "decision", Text: "keep it"},
 		KindParent:        ParentData{Task: "P1"},
 		KindExternal:      ext,
 		KindTrackerSync:   snap,
@@ -130,9 +134,18 @@ func goldenEvents(t *testing.T) map[string]Event {
 			Evidence: []string{"log.txt"}, Claim: "C1",
 		},
 		KindClaim: ClaimData{Action: ClaimActionTakeOver, ID: "C2", Holder: "h1", Prev: "C1", Sha: "abc", Reason: "stale"},
+		// The "-v6" entries pin the optional fields added to existing kinds.
+		KindTransition + v6: TransitionData{From: "doing", To: "review", Sha: "abc", PR: 12, Reason: "why", Claim: "C1"},
+		KindCount + v6:      CountData{Counter: "round", By: 2, Reason: "again", Claim: "C1"},
+		KindFinding + v6: FindingData{
+			ID: "F1", Short: "f-0001", Severity: "high", Key: "high|a.go|x", Summary: "x",
+			Path: "a.go:3", Fields: map[string]any{"k": "v"}, Sha: "abc",
+		},
+		KindNote + v6: NoteData{ID: "N1", Short: "n-0001", Kind: "decision", Text: "keep it", Sha: "abc"},
 	}
 	out := map[string]Event{}
-	for kind, p := range payloads {
+	for name, p := range payloads {
+		kind := strings.TrimSuffix(name, v6)
 		e, err := NewEvent(kind, p)
 		if err != nil {
 			t.Fatal(err)
@@ -140,7 +153,7 @@ func goldenEvents(t *testing.T) map[string]Event {
 		e.V, e.ID, e.Seq, e.Time, e.Actor = Version, "01JD0000000000000000000001", 3, at, "andrew"
 		e.Cause = &Cause{Event: "01JD0000000000000000000000", Hook: "on-review", Depth: 1}
 		e.Once = "once-1"
-		out[kind] = e
+		out[name] = e
 	}
 	return out
 }
@@ -168,27 +181,20 @@ func checkGolden(t *testing.T, name string, v any) {
 
 func TestGoldenJSON(t *testing.T) {
 	events := goldenEvents(t)
-	if len(events) != 14 {
-		t.Fatalf("%d kinds, want 14", len(events))
+	kinds := 0
+	for name := range events {
+		if !strings.HasSuffix(name, v6) {
+			kinds++
+		}
 	}
-	for kind, e := range events {
-		t.Run("event-"+kind, func(t *testing.T) { checkGolden(t, "event-"+kind, e) })
+	if kinds != 14 {
+		t.Fatalf("%d kinds, want 14", kinds)
 	}
-	// Fold a log of them for the Task, Finding and Note.
-	log := []Event{events[KindCreated]}
-	for i, kind := range []string{KindTransition, KindCount, KindFinding, KindNote, KindTrackerSync, KindEval, KindClaim} {
-		e := events[kind]
-		e.Seq, e.ID = i+4, "01JD000000000000000000000"+string(rune('2'+i))
-		log = append(log, e)
+	for name, e := range events {
+		t.Run("event-"+name, func(t *testing.T) { checkGolden(t, "event-"+name, e) })
 	}
-	log[0].Seq = 1
-	// The take-over needs a claim to replace.
-	first, err := NewEvent(KindClaim, ClaimData{Action: ClaimActionClaim, ID: "C1", Holder: "h0"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	first.V, first.ID, first.Seq, first.Time, first.Actor = Version, "01JD0000000000000000000009", 3, log[0].Time, "andrew"
-	log = append(log[:len(log)-1], first, log[len(log)-1])
+	// Fold a log of the original payloads for the Task, Finding and Note.
+	log := goldenLog(t, events, KindCreated, KindTransition, KindCount, KindFinding, KindNote, KindTrackerSync)
 	task, findings, notes, skipped := Fold(log)
 	if skipped != 0 || len(findings) != 1 || len(notes) != 1 {
 		t.Fatalf("fold: skipped %d, %d findings, %d notes", skipped, len(findings), len(notes))
@@ -196,4 +202,36 @@ func TestGoldenJSON(t *testing.T) {
 	t.Run("task", func(t *testing.T) { checkGolden(t, "task", task) })
 	t.Run("finding", func(t *testing.T) { checkGolden(t, "finding", findings[0]) })
 	t.Run("note", func(t *testing.T) { checkGolden(t, "note", notes[0]) })
+
+	// Fold evals, claims and the sha-carrying findings and notes.
+	first, err := NewEvent(KindClaim, ClaimData{Action: ClaimActionClaim, ID: "C1", Holder: "h0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first.V, first.ID, first.Time, first.Actor = Version, "01JD0000000000000000000009", events[KindCreated].Time, "andrew"
+	events["claim-first"] = first
+	log = goldenLog(t, events, KindCreated, "claim-first", KindTransition+v6, KindCount+v6,
+		KindFinding+v6, KindNote+v6, KindTrackerSync, KindEval, KindClaim)
+	task, findings, notes, skipped = Fold(log)
+	if skipped != 0 || len(findings) != 1 || len(notes) != 1 {
+		t.Fatalf("fold v6: skipped %d, %d findings, %d notes", skipped, len(findings), len(notes))
+	}
+	t.Run("task-v6", func(t *testing.T) { checkGolden(t, "task-v6", task) })
+	t.Run("finding-v6", func(t *testing.T) { checkGolden(t, "finding-v6", findings[0]) })
+	t.Run("note-v6", func(t *testing.T) { checkGolden(t, "note-v6", notes[0]) })
+}
+
+// goldenLog numbers the named events into a log in order.
+func goldenLog(t *testing.T, events map[string]Event, names ...string) []Event {
+	t.Helper()
+	var log []Event
+	for i, name := range names {
+		e := events[name]
+		e.Seq = i + 1
+		if i > 0 {
+			e.ID = "01JD000000000000000000000" + string(rune('1'+i))
+		}
+		log = append(log, e)
+	}
+	return log
 }
