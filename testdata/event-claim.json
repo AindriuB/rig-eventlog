@@ -1,0 +1,1 @@
+{"v":1,"id":"01JD0000000000000000000001","seq":3,"time":"2026-11-22T10:30:00Z","actor":"andrew","kind":"claim","data":{"action":"take-over","id":"C2","holder":"h1","prev":"C1","sha":"abc","reason":"stale"},"cause":{"event":"01JD0000000000000000000000","hook":"on-review","depth":1},"once":"once-1"}

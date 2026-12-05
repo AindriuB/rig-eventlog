@@ -34,9 +34,10 @@ func Fold(events []Event) (Task, []Finding, []Note, int) {
 		findings []Finding
 		notes    []Note
 		skipped  int
+		claimed  = map[string]bool{} // every claim id the task has used
 	)
 	for _, e := range sorted {
-		if e.V != Version || !KnownKind(e.Kind) || !apply(&task, &findings, &notes, e) {
+		if e.V != Version || !KnownKind(e.Kind) || !apply(&task, &findings, &notes, claimed, e) {
 			skipped++
 			continue
 		}
@@ -61,7 +62,7 @@ func Fold(events []Event) (Task, []Finding, []Note, int) {
 
 // apply folds one event into the task, findings and notes. It returns false
 // when the payload does not parse or names something that does not exist.
-func apply(task *Task, findings *[]Finding, notes *[]Note, e Event) bool {
+func apply(task *Task, findings *[]Finding, notes *[]Note, claimed map[string]bool, e Event) bool {
 	switch e.Kind {
 	case KindCreated:
 		var d CreatedData
@@ -177,7 +178,7 @@ func apply(task *Task, findings *[]Finding, notes *[]Note, e Event) bool {
 		*findings = append(*findings, Finding{
 			ID: d.ID, Short: d.Short, Task: task.ID, Severity: d.Severity,
 			Status: StatusOpen, Key: d.Key, Summary: d.Summary, Path: d.Path,
-			Fields: d.Fields, Counters: maps.Clone(task.Counters),
+			Fields: d.Fields, Counters: maps.Clone(task.Counters), Sha: d.Sha,
 			Created: e.Time, Updated: e.Time,
 		})
 	case KindFindingStatus:
@@ -197,9 +198,50 @@ func apply(task *Task, findings *[]Finding, notes *[]Note, e Event) bool {
 			return false
 		}
 		*notes = append(*notes, Note{
-			ID: d.ID, Short: d.Short, Task: task.ID, Kind: d.Kind, Text: d.Text,
+			ID: d.ID, Short: d.Short, Task: task.ID, Kind: d.Kind, Text: d.Text, Sha: d.Sha,
 			Created: e.Time,
 		})
+	case KindEval:
+		var d EvalData
+		if !decode(e, &d) || task.ID == "" || d.ID == "" || d.Stage == "" || d.Verdict == "" || d.Sha == "" {
+			return false
+		}
+		for _, x := range task.Evals {
+			if x.ID == d.ID {
+				return false
+			}
+		}
+		task.Evals = append(task.Evals, Eval{EvalData: d, Task: task.ID, Actor: e.Actor, Created: e.Time})
+	case KindClaim:
+		var d ClaimData
+		if !decode(e, &d) || task.ID == "" || d.ID == "" {
+			return false
+		}
+		cur := task.Claim
+		// A fenced-out worker must not pass fencing again with a reused id.
+		if d.Action != ClaimActionRelease && claimed[d.ID] {
+			return false
+		}
+		switch d.Action {
+		case ClaimActionClaim:
+			if !((cur == nil && d.Prev == "") || (cur != nil && d.Prev == cur.ID)) {
+				return false
+			}
+		case ClaimActionTakeOver:
+			if cur == nil || d.Prev != cur.ID {
+				return false
+			}
+		case ClaimActionRelease:
+			if cur == nil || d.ID != cur.ID {
+				return false
+			}
+			task.Claim = nil
+			return true
+		default:
+			return false
+		}
+		claimed[d.ID] = true
+		task.Claim = &Claim{ID: d.ID, Holder: d.Holder, Sha: d.Sha, Since: e.Time, Actor: e.Actor}
 	default:
 		return false
 	}

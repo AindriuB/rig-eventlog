@@ -24,6 +24,8 @@ const (
 	KindTrackerSync   = "tracker-sync"
 	KindTrackerReport = "tracker-report"
 	KindTrackerPush   = "tracker-push"
+	KindEval          = "eval"
+	KindClaim         = "claim"
 )
 
 // KnownKind reports whether eventlog understands kind.
@@ -31,7 +33,8 @@ func KnownKind(kind string) bool {
 	switch kind {
 	case KindCreated, KindTransition, KindField, KindCount,
 		KindFinding, KindFindingStatus, KindNote,
-		KindParent, KindExternal, KindTrackerSync, KindTrackerReport, KindTrackerPush:
+		KindParent, KindExternal, KindTrackerSync, KindTrackerReport, KindTrackerPush,
+		KindEval, KindClaim:
 		return true
 	}
 	return false
@@ -181,6 +184,7 @@ type TransitionData struct {
 	Sha    string `json:"sha,omitempty"`
 	PR     int    `json:"pr,omitempty"`
 	Reason string `json:"reason,omitempty"`
+	Claim  string `json:"claim,omitempty"`
 }
 
 // FieldData sets one field. The names "title" and "body" set the task's
@@ -194,6 +198,8 @@ type FieldData struct {
 type CountData struct {
 	Counter string `json:"counter"`
 	By      int    `json:"by"`
+	Reason  string `json:"reason,omitempty"`
+	Claim   string `json:"claim,omitempty"`
 }
 
 // FindingData records a new finding. The store fills ID, Short and Key when
@@ -206,6 +212,7 @@ type FindingData struct {
 	Summary  string         `json:"summary"`
 	Path     string         `json:"path,omitempty"`
 	Fields   map[string]any `json:"fields,omitempty"`
+	Sha      string         `json:"sha,omitempty"`
 }
 
 // FindingStatusData sets a finding's status. Finding is the finding's id; the
@@ -221,4 +228,56 @@ type NoteData struct {
 	Short string `json:"short"`
 	Kind  string `json:"kind"`
 	Text  string `json:"text"`
+	Sha   string `json:"sha,omitempty"`
+}
+
+// Flake records a test that failed and was dispositioned in an eval.
+type Flake struct {
+	Test        string `json:"test"`
+	Disposition string `json:"disposition"`
+}
+
+// Skip records skipped tests and why.
+type Skip struct {
+	Reason string `json:"reason"`
+	Count  int    `json:"count"`
+}
+
+// EvalData records an evaluation result bound to a commit. Id, Stage, Verdict
+// and Sha are required. The writer fills Short.
+type EvalData struct {
+	ID       string            `json:"id"`
+	Short    string            `json:"short,omitempty"`
+	Stage    string            `json:"stage"`
+	Verdict  string            `json:"verdict"`
+	Sha      string            `json:"sha"`
+	Repo     string            `json:"repo,omitempty"`
+	Base     string            `json:"base,omitempty"`
+	Mode     string            `json:"mode,omitempty"`
+	Range    string            `json:"range,omitempty"`
+	Spec     string            `json:"spec,omitempty"`
+	Run      string            `json:"run,omitempty"`
+	Criteria map[string]string `json:"criteria,omitempty"`
+	Flakes   []Flake           `json:"flakes,omitempty"`
+	Skips    []Skip            `json:"skips,omitempty"`
+	Evidence []string          `json:"evidence,omitempty"`
+	Claim    string            `json:"claim,omitempty"`
+}
+
+// Claim actions.
+const (
+	ClaimActionClaim    = "claim"
+	ClaimActionTakeOver = "take-over"
+	ClaimActionRelease  = "release"
+)
+
+// ClaimData claims, takes over or releases a task. Holder is an opaque token.
+// Prev is the id of the claim being replaced.
+type ClaimData struct {
+	Action string `json:"action"`
+	ID     string `json:"id"`
+	Holder string `json:"holder,omitempty"`
+	Prev   string `json:"prev,omitempty"`
+	Sha    string `json:"sha,omitempty"`
+	Reason string `json:"reason,omitempty"`
 }

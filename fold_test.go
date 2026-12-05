@@ -103,7 +103,7 @@ func TestFoldSkipsUnknownVersionAndKind(t *testing.T) {
 	log := sampleLog(t)
 	future := ev(t, 13, KindField, FieldData{Name: "title", Value: "from the future"})
 	future.V = 2
-	odd := ev(t, 14, "claim", map[string]string{"who": "x"})
+	odd := ev(t, 14, "x-unknown", map[string]string{"who": "x"})
 	bad := ev(t, 15, KindCount, nil)
 	bad.Data = []byte(`{"counter":`)
 	ghost := ev(t, 16, KindFindingStatus, FindingStatusData{Finding: "nope", Status: StatusFixed})
