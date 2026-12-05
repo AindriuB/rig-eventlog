@@ -103,15 +103,15 @@ func goldenEvents(t *testing.T) map[string]Event {
 			Fields: map[string]any{"size": "s"}, Workflow: WorkflowRef{Name: "basic", Version: 1},
 			State: "todo", Parent: "P1", External: &ext, Snapshot: &snap,
 		},
-		KindTransition: TransitionData{From: "doing", To: "review", Sha: "abc", PR: 12, Reason: "why"},
+		KindTransition: TransitionData{From: "doing", To: "review", Sha: "abc", PR: 12, Reason: "why", Claim: "C1"},
 		KindField:      FieldData{Name: "owner", Value: "andrew"},
-		KindCount:      CountData{Counter: "round", By: 2},
+		KindCount:      CountData{Counter: "round", By: 2, Reason: "again", Claim: "C1"},
 		KindFinding: FindingData{
 			ID: "F1", Short: "f-0001", Severity: "high", Key: "high|a.go|x", Summary: "x",
-			Path: "a.go:3", Fields: map[string]any{"k": "v"},
+			Path: "a.go:3", Fields: map[string]any{"k": "v"}, Sha: "abc",
 		},
 		KindFindingStatus: FindingStatusData{Finding: "F1", Status: StatusFixed},
-		KindNote:          NoteData{ID: "N1", Short: "n-0001", Kind: "decision", Text: "keep it"},
+		KindNote:          NoteData{ID: "N1", Short: "n-0001", Kind: "decision", Text: "keep it", Sha: "abc"},
 		KindParent:        ParentData{Task: "P1"},
 		KindExternal:      ext,
 		KindTrackerSync:   snap,
@@ -121,6 +121,15 @@ func goldenEvents(t *testing.T) map[string]Event {
 			Comment: &ReportComment{Kind: "pr", ID: "c1", Digest: "deadbeef"},
 		},
 		KindTrackerPush: TrackerPushData{Marker: "m", Kind: "github", Host: "github.com", Project: "o/r"},
+		KindEval: EvalData{
+			ID: "E1", Short: "e-0001", Stage: "review", Verdict: "pass", Sha: "abc", Repo: "r", Base: "main",
+			Mode: "full", Range: "main..abc", Spec: "spec.md", Run: "run-1",
+			Criteria: map[string]string{"AC1": "met"},
+			Flakes:   []Flake{{Test: "TestX", Disposition: "known"}},
+			Skips:    []Skip{{Reason: "slow", Count: 2}},
+			Evidence: []string{"log.txt"}, Claim: "C1",
+		},
+		KindClaim: ClaimData{Action: ClaimActionTakeOver, ID: "C2", Holder: "h1", Prev: "C1", Sha: "abc", Reason: "stale"},
 	}
 	out := map[string]Event{}
 	for kind, p := range payloads {
@@ -159,20 +168,27 @@ func checkGolden(t *testing.T, name string, v any) {
 
 func TestGoldenJSON(t *testing.T) {
 	events := goldenEvents(t)
-	if len(events) != 12 {
-		t.Fatalf("%d kinds, want 12", len(events))
+	if len(events) != 14 {
+		t.Fatalf("%d kinds, want 14", len(events))
 	}
 	for kind, e := range events {
 		t.Run("event-"+kind, func(t *testing.T) { checkGolden(t, "event-"+kind, e) })
 	}
 	// Fold a log of them for the Task, Finding and Note.
 	log := []Event{events[KindCreated]}
-	for i, kind := range []string{KindTransition, KindCount, KindFinding, KindNote, KindTrackerSync} {
+	for i, kind := range []string{KindTransition, KindCount, KindFinding, KindNote, KindTrackerSync, KindEval, KindClaim} {
 		e := events[kind]
 		e.Seq, e.ID = i+4, "01JD000000000000000000000"+string(rune('2'+i))
 		log = append(log, e)
 	}
 	log[0].Seq = 1
+	// The take-over needs a claim to replace.
+	first, err := NewEvent(KindClaim, ClaimData{Action: ClaimActionClaim, ID: "C1", Holder: "h0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first.V, first.ID, first.Seq, first.Time, first.Actor = Version, "01JD0000000000000000000009", 3, log[0].Time, "andrew"
+	log = append(log[:len(log)-1], first, log[len(log)-1])
 	task, findings, notes, skipped := Fold(log)
 	if skipped != 0 || len(findings) != 1 || len(notes) != 1 {
 		t.Fatalf("fold: skipped %d, %d findings, %d notes", skipped, len(findings), len(notes))
