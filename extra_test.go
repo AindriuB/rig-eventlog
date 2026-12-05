@@ -11,9 +11,6 @@ import (
 	"time"
 )
 
-// v6 marks golden entries for fields added after the first wire format.
-const v6 = "-v6"
-
 var update = flag.Bool("update", false, "rewrite the golden files in testdata")
 
 func TestKnownKind(t *testing.T) {
@@ -134,18 +131,9 @@ func goldenEvents(t *testing.T) map[string]Event {
 			Evidence: []string{"log.txt"}, Claim: "C1",
 		},
 		KindClaim: ClaimData{Action: ClaimActionTakeOver, ID: "C2", Holder: "h1", Prev: "C1", Sha: "abc", Reason: "stale"},
-		// The "-v6" entries pin the optional fields added to existing kinds.
-		KindTransition + v6: TransitionData{From: "doing", To: "review", Sha: "abc", PR: 12, Reason: "why", Claim: "C1"},
-		KindCount + v6:      CountData{Counter: "round", By: 2, Reason: "again", Claim: "C1"},
-		KindFinding + v6: FindingData{
-			ID: "F1", Short: "f-0001", Severity: "high", Key: "high|a.go|x", Summary: "x",
-			Path: "a.go:3", Fields: map[string]any{"k": "v"}, Sha: "abc",
-		},
-		KindNote + v6: NoteData{ID: "N1", Short: "n-0001", Kind: "decision", Text: "keep it", Sha: "abc"},
 	}
 	out := map[string]Event{}
-	for name, p := range payloads {
-		kind := strings.TrimSuffix(name, v6)
+	for kind, p := range payloads {
 		e, err := NewEvent(kind, p)
 		if err != nil {
 			t.Fatal(err)
@@ -153,7 +141,7 @@ func goldenEvents(t *testing.T) map[string]Event {
 		e.V, e.ID, e.Seq, e.Time, e.Actor = Version, "01JD0000000000000000000001", 3, at, "andrew"
 		e.Cause = &Cause{Event: "01JD0000000000000000000000", Hook: "on-review", Depth: 1}
 		e.Once = "once-1"
-		out[name] = e
+		out[kind] = e
 	}
 	return out
 }
@@ -181,20 +169,20 @@ func checkGolden(t *testing.T, name string, v any) {
 
 func TestGoldenJSON(t *testing.T) {
 	events := goldenEvents(t)
-	kinds := 0
-	for name := range events {
-		if !strings.HasSuffix(name, v6) {
-			kinds++
-		}
+	if len(events) != 14 {
+		t.Fatalf("%d kinds, want 14", len(events))
 	}
-	if kinds != 14 {
-		t.Fatalf("%d kinds, want 14", kinds)
+	for kind, e := range events {
+		t.Run("event-"+kind, func(t *testing.T) { checkGolden(t, "event-"+kind, e) })
 	}
-	for name, e := range events {
-		t.Run("event-"+name, func(t *testing.T) { checkGolden(t, "event-"+name, e) })
+	// Fold a log of them for the Task, Finding and Note.
+	log := []Event{events[KindCreated]}
+	for i, kind := range []string{KindTransition, KindCount, KindFinding, KindNote, KindTrackerSync} {
+		e := events[kind]
+		e.Seq, e.ID = i+4, "01JD000000000000000000000"+string(rune('2'+i))
+		log = append(log, e)
 	}
-	// Fold a log of the original payloads for the Task, Finding and Note.
-	log := goldenLog(t, events, KindCreated, KindTransition, KindCount, KindFinding, KindNote, KindTrackerSync)
+	log[0].Seq = 1
 	task, findings, notes, skipped := Fold(log)
 	if skipped != 0 || len(findings) != 1 || len(notes) != 1 {
 		t.Fatalf("fold: skipped %d, %d findings, %d notes", skipped, len(findings), len(notes))
@@ -202,36 +190,53 @@ func TestGoldenJSON(t *testing.T) {
 	t.Run("task", func(t *testing.T) { checkGolden(t, "task", task) })
 	t.Run("finding", func(t *testing.T) { checkGolden(t, "finding", findings[0]) })
 	t.Run("note", func(t *testing.T) { checkGolden(t, "note", notes[0]) })
-
-	// Fold evals, claims and the sha-carrying findings and notes.
-	first, err := NewEvent(KindClaim, ClaimData{Action: ClaimActionClaim, ID: "C1", Holder: "h0"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	first.V, first.ID, first.Time, first.Actor = Version, "01JD0000000000000000000009", events[KindCreated].Time, "andrew"
-	events["claim-first"] = first
-	log = goldenLog(t, events, KindCreated, "claim-first", KindTransition+v6, KindCount+v6,
-		KindFinding+v6, KindNote+v6, KindTrackerSync, KindEval, KindClaim)
-	task, findings, notes, skipped = Fold(log)
-	if skipped != 0 || len(findings) != 1 || len(notes) != 1 {
-		t.Fatalf("fold v6: skipped %d, %d findings, %d notes", skipped, len(findings), len(notes))
-	}
-	t.Run("task-v6", func(t *testing.T) { checkGolden(t, "task-v6", task) })
-	t.Run("finding-v6", func(t *testing.T) { checkGolden(t, "finding-v6", findings[0]) })
-	t.Run("note-v6", func(t *testing.T) { checkGolden(t, "note-v6", notes[0]) })
 }
 
-// goldenLog numbers the named events into a log in order.
-func goldenLog(t *testing.T, events map[string]Event, names ...string) []Event {
+// goldenEventsV6 pins the optional fields added to existing kinds after the first wire format.
+func goldenEventsV6(t *testing.T) map[string]Event {
 	t.Helper()
-	var log []Event
-	for i, name := range names {
-		e := events[name]
-		e.Seq = i + 1
-		if i > 0 {
-			e.ID = "01JD000000000000000000000" + string(rune('1'+i))
-		}
-		log = append(log, e)
+	at := time.Date(2026, 11, 22, 10, 30, 0, 0, time.UTC)
+	payloads := map[string]any{
+		KindTransition: TransitionData{From: "doing", To: "review", Sha: "abc", PR: 12, Reason: "why", Claim: "C1"},
+		KindCount:      CountData{Counter: "round", By: 2, Reason: "again", Claim: "C1"},
+		KindFinding: FindingData{
+			ID: "F1", Short: "f-0001", Severity: "high", Key: "high|a.go|x", Summary: "x",
+			Path: "a.go:3", Fields: map[string]any{"k": "v"}, Sha: "abc",
+		},
+		KindNote:             NoteData{ID: "N1", Short: "n-0001", Kind: "decision", Text: "keep it", Sha: "abc"},
+		KindClaim + "-first": ClaimData{Action: ClaimActionClaim, ID: "C1", Holder: "h0"},
 	}
-	return log
+	out := map[string]Event{}
+	for name, p := range payloads {
+		kind := strings.TrimSuffix(name, "-first")
+		e, err := NewEvent(kind, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.V, e.ID, e.Seq, e.Time, e.Actor = Version, "01JD0000000000000000000001", 3, at, "andrew"
+		out[name] = e
+	}
+	return out
+}
+
+func TestGoldenJSONV6(t *testing.T) {
+	events := goldenEventsV6(t)
+	for _, kind := range []string{KindTransition, KindCount, KindFinding, KindNote} {
+		t.Run("event-"+kind+"-v6", func(t *testing.T) { checkGolden(t, "event-"+kind+"-v6", events[kind]) })
+	}
+	// Fold evals, claims and the sha-carrying findings and notes.
+	base := goldenEvents(t)
+	log := []Event{base[KindCreated], events[KindClaim+"-first"], events[KindTransition], events[KindCount],
+		events[KindFinding], events[KindNote], base[KindTrackerSync], base[KindEval], base[KindClaim]}
+	for i := range log {
+		log[i].Seq = i + 1
+		log[i].ID = "01JD00000000000000000000" + string(rune('A'+i)) + "0"
+	}
+	task, findings, notes, skipped := Fold(log)
+	if skipped != 0 || len(findings) != 1 || len(notes) != 1 {
+		t.Fatalf("fold: skipped %d, %d findings, %d notes", skipped, len(findings), len(notes))
+	}
+	t.Run("task", func(t *testing.T) { checkGolden(t, "task-v6", task) })
+	t.Run("finding", func(t *testing.T) { checkGolden(t, "finding-v6", findings[0]) })
+	t.Run("note", func(t *testing.T) { checkGolden(t, "note-v6", notes[0]) })
 }
