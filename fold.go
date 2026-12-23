@@ -258,9 +258,16 @@ func ValidPush(d TrackerPushData) bool {
 	return d.Marker != "" && d.Kind != ""
 }
 
+// ValidTrackerParent reports whether d names a tracker kind and the issue that
+// was read, and not both a parent there and a foreign one.
+func ValidTrackerParent(d TrackerParent) bool {
+	return d.Kind != "" && d.Child != "" && (d.Issue == "" || d.Foreign == "")
+}
+
 // applyExternal links task to d. A link written again keeps the snapshot
 // already folded only when it is the same issue: the same kind, and the same
-// host and key in any case. Otherwise the snapshot starts empty.
+// host and key in any case. Otherwise the snapshot starts empty. SeenParents
+// is kept only when the project matches too, in any case.
 func applyExternal(task *Task, d ExternalData) {
 	ext := &External{
 		Kind: d.Kind, Host: d.Host, Project: d.Project, Key: d.Key, URL: d.URL,
@@ -269,14 +276,31 @@ func applyExternal(task *Task, d ExternalData) {
 	if old := task.External; old != nil && old.Kind == d.Kind &&
 		strings.EqualFold(old.Host, d.Host) && strings.EqualFold(old.Key, d.Key) {
 		ext.SyncedAt, ext.Rev, ext.Snapshot = old.SyncedAt, old.Rev, old.Snapshot
+		if strings.EqualFold(old.Project, d.Project) {
+			ext.SeenParents = old.SeenParents
+		}
 	}
 	task.External = ext
 }
 
-// applySync records a tracker snapshot on task's link.
+// applySync records a tracker snapshot, and any parent it shows, on task's link.
 func applySync(task *Task, d TrackerSyncData) {
 	task.External.SyncedAt, task.External.Rev = d.At, d.Rev
 	task.External.Snapshot = maps.Clone(d.Values)
+	if p := d.Parent; p != nil {
+		seeParent(task.External, *p)
+	}
+}
+
+// seeParent adds p's issue to x.SeenParents when p is about x's issue.
+func seeParent(x *External, p TrackerParent) {
+	if p.Issue == "" || !ValidTrackerParent(p) || x.SawParent(p.Issue) {
+		return
+	}
+	if p.Kind == x.Kind && strings.EqualFold(p.Host, x.Host) &&
+		strings.EqualFold(p.Project, x.Project) && strings.EqualFold(p.Child, x.Key) {
+		x.SeenParents = append(x.SeenParents, p.Issue)
+	}
 }
 
 func decode(e Event, v any) bool {
