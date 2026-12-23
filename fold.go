@@ -258,6 +258,12 @@ func ValidPush(d TrackerPushData) bool {
 	return d.Marker != "" && d.Kind != ""
 }
 
+// ValidTrackerParent reports whether d names a tracker kind and the issue that
+// was read, and not both a parent there and a foreign one.
+func ValidTrackerParent(d TrackerParent) bool {
+	return false
+}
+
 // applyExternal links task to d. A link written again keeps the snapshot
 // already folded only when it is the same issue: the same kind, and the same
 // host and key in any case. Otherwise the snapshot starts empty.

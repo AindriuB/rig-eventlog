@@ -118,11 +118,32 @@ type ExternalData struct {
 }
 
 // TrackerSyncData is a snapshot of the owned fields as the tracker last gave
-// them, and the tracker's revision.
+// them, and the tracker's revision. Parent is the issue's parent as the tracker
+// showed it. Left out, the writer did not look or could not tell; it does not
+// mean the issue has no parent, and it clears nothing. See TrackerParent.
 type TrackerSyncData struct {
 	At     time.Time      `json:"at"`
 	Rev    string         `json:"rev,omitempty"`
 	Values map[string]any `json:"values,omitempty"`
+	Parent *TrackerParent `json:"parent,omitempty"`
+}
+
+// TrackerParent names the parent the tracker showed for the issue Child, in the
+// tracker of Kind, Host and Project. Issue is the parent's key there; Foreign is
+// a parent with no key there, such as one in another project. With Child alone,
+// the tracker reports parents and answered none.
+//
+// Fold adds Issue to External.SeenParents only when Kind, Host, Project and
+// Child are those of the task's link. A left-out parent, one without Issue, or
+// one ValidTrackerParent refuses changes nothing there: only an external event
+// for another issue, or one that clears the link, empties it.
+type TrackerParent struct {
+	Kind    string `json:"kind"`
+	Host    string `json:"host,omitempty"`
+	Project string `json:"project,omitempty"` // set for GitHub and GitLab, as on the link
+	Child   string `json:"child"`             // key of the issue that was read
+	Issue   string `json:"issue,omitempty"`   // key of its parent
+	Foreign string `json:"foreign,omitempty"` // such as "o/other#5" or a URL
 }
 
 // TrackerReportData records what `rig tracker report` sent to the issue Key of

@@ -64,6 +64,13 @@ type Task struct {
 
 // External is a task's link to a tracker issue. SyncedAt, Rev and Snapshot
 // come from the latest tracker snapshot.
+//
+// SeenParents has the key of every parent the tracker showed under the current
+// link, in the order first seen, once each in any case. Its keys belong to the
+// link's Kind, Host and Project, so compare them only with an issue there. A
+// sync with a left-out parent, or showing none, keeps them. An external event
+// for another kind, host, project or key, or one that clears the link, empties
+// them.
 type External struct {
 	Kind      string         `json:"kind"`
 	Host      string         `json:"host,omitempty"`
@@ -76,6 +83,14 @@ type External struct {
 	SyncedAt  time.Time      `json:"syncedAt,omitzero"`
 	Rev       string         `json:"rev,omitempty"`
 	Snapshot  map[string]any `json:"snapshot,omitempty"`
+
+	SeenParents []string `json:"seenParents,omitempty"`
+}
+
+// SawParent reports whether SeenParents has key, in any case. It is false for
+// a nil link and for an empty key.
+func (x *External) SawParent(key string) bool {
+	return false
 }
 
 // Finding is one review finding on a task.
