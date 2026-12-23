@@ -1,6 +1,10 @@
 package eventlog
 
-import "time"
+import (
+	"slices"
+	"strings"
+	"time"
+)
 
 // Finding statuses.
 const (
@@ -90,7 +94,8 @@ type External struct {
 // SawParent reports whether SeenParents has key, in any case. It is false for
 // a nil link and for an empty key.
 func (x *External) SawParent(key string) bool {
-	return false
+	return x != nil && key != "" &&
+		slices.ContainsFunc(x.SeenParents, func(k string) bool { return strings.EqualFold(k, key) })
 }
 
 // Finding is one review finding on a task.
