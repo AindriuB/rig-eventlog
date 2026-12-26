@@ -222,9 +222,9 @@ func TestResolutionMergedLogs(t *testing.T) {
 		},
 		{
 			name:   "amendment of a close before a reopen",
-			common: []FindingStatusData{first, evid(StatusOpen, "", "", ""), bare},
+			common: []FindingStatusData{first, evid(StatusOpen, "", "", "")},
 			a:      clone{"bob", []FindingStatusData{evid(StatusFixed, "", "late", id(3))}},
-			b:      clone{"cat", nil},
+			b:      clone{"cat", []FindingStatusData{bare}},
 			aFirst: func(int) foldWant { return foldWant{StatusFixed, nil, at(5)} },
 			bFirst: func(int) foldWant { return foldWant{StatusFixed, nil, at(5)} },
 		},
