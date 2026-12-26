@@ -100,6 +100,45 @@ func TestResolutionFoldTable(t *testing.T) {
 	}
 }
 
+func TestResolutionNewCloseStartsNewSet(t *testing.T) {
+	oldID := ev(t, 3, KindNote, nil).ID
+	newID := ev(t, 4, KindNote, nil).ID
+	tests := []struct {
+		name          string
+		first, second FindingStatusData
+		resolution    *Resolution
+	}{
+		{
+			"evidence close repeating status",
+			FindingStatusData{Status: StatusFixed, Sha: "abc"},
+			FindingStatusData{Status: StatusFixed, Sha: "def"},
+			&Resolution{Sha: "def", Actor: "bob", At: at(4)},
+		},
+		{
+			"close changing status",
+			FindingStatusData{Status: StatusFixed},
+			FindingStatusData{Status: StatusWontfix},
+			nil,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			log := findingLog(t,
+				statusEv(t, 3, "ann", tt.first),
+				statusEv(t, 4, "bob", tt.second),
+				// Names the replaced close, so it is ignored.
+				statusEv(t, 5, "cat", FindingStatusData{Status: tt.second.Status, Reason: "late", Amends: oldID}),
+			)
+			checkFinding(t, log, foldWant{tt.second.Status, tt.resolution, at(4)})
+			_, findings, _, _ := Fold(log)
+			want := &Closing{IDs: []string{newID}, Actor: "bob", At: at(4)}
+			if !reflect.DeepEqual(findings[0].Closing, want) {
+				t.Errorf("closing = %+v, want %+v", findings[0].Closing, want)
+			}
+		})
+	}
+}
+
 func TestResolutionMergedLogs(t *testing.T) {
 	id := func(seq int) string { return ev(t, seq, KindNote, nil).ID }
 	evid := func(status, sha, reason, amends string) FindingStatusData {
