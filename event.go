@@ -237,10 +237,20 @@ type FindingData struct {
 }
 
 // FindingStatusData sets a finding's status. Finding is the finding's id; the
-// store accepts its short id and writes the full one.
+// store accepts its short id and writes the full one. Sha is the commit the
+// closer claims fixes it, not proof that it does; Reason says why it was
+// closed. Both fold into Finding.Resolution and are ignored on "open".
+//
+// Amends is the id of a close being added to. Such an event closes and reopens
+// nothing: the values it gives replace the stored ones and the others stay. It
+// is ignored, without counting as skipped, unless Amends is one of
+// Finding.Closing.IDs and Status is the finding's status.
 type FindingStatusData struct {
 	Finding string `json:"finding"`
 	Status  string `json:"status"`
+	Sha     string `json:"sha,omitempty"`
+	Reason  string `json:"reason,omitempty"`
+	Amends  string `json:"amends,omitempty"`
 }
 
 // NoteData records a note. The store fills ID and Short when they are empty.
