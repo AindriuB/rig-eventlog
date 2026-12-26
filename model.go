@@ -114,6 +114,44 @@ type Finding struct {
 	Sha      string         `json:"sha,omitempty"`
 	Created  time.Time      `json:"created"`
 	Updated  time.Time      `json:"updated"`
+	// Resolution says how the finding was closed, or nil.
+	Resolution *Resolution `json:"resolution,omitempty"`
+	// Closing is nil on an open finding.
+	Closing *Closing `json:"-"`
+}
+
+// Resolution is what the log says about how a finding was closed. Sha is the
+// commit the closer claims fixes it, not proof that it does. A later close with
+// a Sha or a Reason replaces the whole record, and a reopen or a bare close
+// with another status removes it. A bare close alone records none.
+//
+// An amendment replaces the Sha and Reason it gives, keeps Actor and At as the
+// closer's, and sets Amended. One that names no close of the current one, or
+// another status, is ignored.
+type Resolution struct {
+	Sha     string    `json:"sha,omitempty"`
+	Reason  string    `json:"reason,omitempty"`
+	Actor   string    `json:"actor"`             // who closed the finding
+	At      time.Time `json:"at"`                // when
+	Amended *Amended  `json:"amended,omitempty"` // who last added to it, and when
+}
+
+// Amended is who last added to a Resolution, and when.
+type Amended struct {
+	Actor string    `json:"actor"`
+	At    time.Time `json:"at"`
+}
+
+// Closing names the closes that count as a finding's current one, for a writer
+// of an amendment; IDs[0] is the one to amend. It is in no JSON. Actor and At
+// are the first one's: the closer's. A bare close that repeats the status joins
+// them; one with a sha or a reason, or another status, starts again. An
+// amendment changes only the Resolution, such as its Sha, the closer's claimed
+// commit, and is ignored when it names none of IDs or another status.
+type Closing struct {
+	IDs   []string
+	Actor string
+	At    time.Time
 }
 
 // Note is an append-only record: a decision, what landed. Task is empty for

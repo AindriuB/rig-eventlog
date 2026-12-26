@@ -190,8 +190,13 @@ func apply(task *Task, findings *[]Finding, notes *[]Note, claimed map[string]bo
 		if i < 0 {
 			return false
 		}
-		(*findings)[i].Status = d.Status
-		(*findings)[i].Updated = e.Time
+		f := &(*findings)[i]
+		if d.Amends != "" {
+			amendResolution(f, d, e)
+			return true
+		}
+		closeFinding(f, d, e)
+		f.Status, f.Updated = d.Status, e.Time
 	case KindNote:
 		var d NoteData
 		if !decode(e, &d) || d.ID == "" {
@@ -246,6 +251,47 @@ func apply(task *Task, findings *[]Finding, notes *[]Note, claimed map[string]bo
 		return false
 	}
 	return true
+}
+
+// closeFinding records a status event without amends on f, which still has
+// its old status.
+func closeFinding(f *Finding, d FindingStatusData, e Event) {
+	evidence := d.Sha != "" || d.Reason != ""
+	switch {
+	case d.Status == StatusOpen:
+		f.Closing, f.Resolution = nil, nil
+	case !evidence && d.Status == f.Status && f.Closing != nil:
+		c := *f.Closing
+		c.IDs = append(slices.Clip(c.IDs), e.ID)
+		f.Closing = &c
+	default:
+		f.Closing = &Closing{IDs: []string{e.ID}, Actor: e.Actor, At: e.Time}
+		f.Resolution = nil
+		if evidence {
+			f.Resolution = &Resolution{Sha: d.Sha, Reason: d.Reason, Actor: e.Actor, At: e.Time}
+		}
+	}
+}
+
+// amendResolution adds d to f's resolution when d names one of the current
+// closes and f's status, and otherwise does nothing.
+func amendResolution(f *Finding, d FindingStatusData, e Event) {
+	c := f.Closing
+	if c == nil || d.Status != f.Status || !slices.Contains(c.IDs, d.Amends) {
+		return
+	}
+	r := Resolution{Actor: c.Actor, At: c.At}
+	if f.Resolution != nil {
+		r = *f.Resolution
+	}
+	if d.Sha != "" {
+		r.Sha = d.Sha
+	}
+	if d.Reason != "" {
+		r.Reason = d.Reason
+	}
+	r.Amended = &Amended{Actor: e.Actor, At: e.Time}
+	f.Resolution, f.Updated = &r, e.Time
 }
 
 // ValidReport reports whether d names an issue and at least one thing sent.
