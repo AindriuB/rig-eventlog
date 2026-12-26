@@ -86,6 +86,18 @@ func TestResolutionFoldTable(t *testing.T) {
 			statusEv(t, 4, "bob", FindingStatusData{Status: StatusFixed, Reason: "no", Amends: "nope"}),
 			statusEv(t, 5, "bob", FindingStatusData{Status: StatusWontfix, Reason: "no", Amends: closeID}),
 		}, foldWant{StatusFixed, closed, at(3)}},
+		{"empty amendment of a bare close", []Event{
+			statusEv(t, 3, "ann", FindingStatusData{Status: StatusFixed}),
+			statusEv(t, 4, "bob", FindingStatusData{Status: StatusFixed, Amends: closeID}),
+		}, foldWant{StatusFixed, nil, at(3)}},
+		{"empty amendment after a real one", []Event{
+			statusEv(t, 3, "ann", full),
+			statusEv(t, 4, "bob", FindingStatusData{Status: StatusFixed, Reason: "and a test", Amends: closeID}),
+			statusEv(t, 5, "cat", FindingStatusData{Status: StatusFixed, Amends: closeID}),
+		}, foldWant{StatusFixed, &Resolution{
+			Sha: "abc", Reason: "and a test", Actor: "ann", At: at(3),
+			Amended: &Amended{Actor: "bob", At: at(4)},
+		}, at(4)}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

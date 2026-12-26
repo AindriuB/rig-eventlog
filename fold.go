@@ -273,10 +273,13 @@ func closeFinding(f *Finding, d FindingStatusData, e Event) {
 	}
 }
 
-// amendResolution adds d to f's resolution when d names one of the current
-// closes and f's status, and otherwise does nothing.
+// amendResolution adds d to f's resolution when d gives a sha or a reason and
+// names one of the current closes and f's status, and otherwise does nothing.
 func amendResolution(f *Finding, d FindingStatusData, e Event) {
 	c := f.Closing
+	if d.Sha == "" && d.Reason == "" {
+		return
+	}
 	if c == nil || d.Status != f.Status || !slices.Contains(c.IDs, d.Amends) {
 		return
 	}

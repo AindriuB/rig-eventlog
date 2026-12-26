@@ -243,8 +243,10 @@ type FindingData struct {
 //
 // Amends is the id of a close being added to. Such an event closes and reopens
 // nothing: the values it gives replace the stored ones and the others stay. It
-// is ignored, without counting as skipped, unless Amends is one of
-// Finding.Closing.IDs and Status is the finding's status.
+// is ignored, without counting as skipped, unless it gives a Sha or a Reason,
+// Amends is one of Finding.Closing.IDs and Status is the finding's status. An
+// accepted one also moves the finding's Updated. A reader older than v0.5.0
+// ignores Amends and applies Status, so it can show a reopened finding as closed.
 type FindingStatusData struct {
 	Finding string `json:"finding"`
 	Status  string `json:"status"`
