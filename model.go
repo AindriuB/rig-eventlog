@@ -126,8 +126,10 @@ type Finding struct {
 // with another status removes it. A bare close alone records none.
 //
 // An amendment replaces the Sha and Reason it gives, keeps Actor and At as the
-// closer's, and sets Amended. One that names no close of the current one, or
-// another status, is ignored.
+// closer's, sets Amended and moves the finding's Updated. One with neither, or
+// that names no close of the current one, or another status, is ignored. A
+// reader older than v0.5.0 ignores amends and applies the status, so it can show
+// a reopened finding as closed.
 type Resolution struct {
 	Sha     string    `json:"sha,omitempty"`
 	Reason  string    `json:"reason,omitempty"`
@@ -147,7 +149,9 @@ type Amended struct {
 // are the first one's: the closer's. A bare close that repeats the status joins
 // them; one with a sha or a reason, or another status, starts again. An
 // amendment changes only the Resolution, such as its Sha, the closer's claimed
-// commit, and is ignored when it names none of IDs or another status.
+// commit, and the finding's Updated. It is ignored when it has no sha or reason,
+// or names none of IDs or another status. A reader older than v0.5.0 ignores
+// amends and applies the status, so it can show a reopened finding as closed.
 type Closing struct {
 	IDs   []string
 	Actor string
