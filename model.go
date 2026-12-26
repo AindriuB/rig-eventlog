@@ -146,7 +146,8 @@ type Amended struct {
 // of an amendment; IDs[0] is the one to amend. It is in no JSON. Actor and At
 // are the first one's: the closer's. A bare close that repeats the status joins
 // them; one with a sha or a reason, or another status, starts again. An
-// amendment that names none of IDs is ignored.
+// amendment changes only the Resolution, such as its Sha, the closer's claimed
+// commit, and is ignored when it names none of IDs or another status.
 type Closing struct {
 	IDs   []string
 	Actor string
