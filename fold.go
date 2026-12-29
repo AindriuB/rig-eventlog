@@ -247,6 +247,17 @@ func apply(task *Task, findings *[]Finding, notes *[]Note, claimed map[string]bo
 		}
 		claimed[d.ID] = true
 		task.Claim = &Claim{ID: d.ID, Holder: d.Holder, Sha: d.Sha, Since: e.Time, Actor: e.Actor}
+	case KindUsage:
+		var d UsageData
+		if !decode(e, &d) || task.ID == "" || !ValidUsage(d) {
+			return false
+		}
+		key := d.Key()
+		if i := slices.IndexFunc(task.Usage, func(u UsageData) bool { return u.Key() == key }); i >= 0 {
+			task.Usage[i] = d
+		} else {
+			task.Usage = append(task.Usage, d)
+		}
 	default:
 		return false
 	}
@@ -311,6 +322,21 @@ func ValidPush(d TrackerPushData) bool {
 // was read, and not both a parent there and a foreign one.
 func ValidTrackerParent(d TrackerParent) bool {
 	return d.Kind != "" && d.Child != "" && (d.Issue == "" || d.Foreign == "")
+}
+
+// ValidUsage reports whether d names a source, model and session, gives input
+// and output, has no negative count, and has no more reasoning than output.
+func ValidUsage(d UsageData) bool {
+	t := d.Tokens
+	if d.Source == "" || d.Model == "" || d.Session == "" || t.Input == nil || t.Output == nil {
+		return false
+	}
+	for _, c := range []*int64{t.Input, t.CacheRead, t.CacheWrite, t.CacheWrite5m, t.CacheWrite1h, t.Output, t.Reasoning} {
+		if c != nil && *c < 0 {
+			return false
+		}
+	}
+	return t.Reasoning == nil || *t.Reasoning <= *t.Output
 }
 
 // applyExternal links task to d. A link written again keeps the snapshot

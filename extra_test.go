@@ -22,7 +22,7 @@ func TestKnownKind(t *testing.T) {
 			t.Errorf("KnownKind(%q) = false", k)
 		}
 	}
-	for _, k := range []string{"", "usage", "Created"} {
+	for _, k := range []string{"", "x-unknown", "Created"} {
 		if KnownKind(k) {
 			t.Errorf("KnownKind(%q) = true", k)
 		}
@@ -131,6 +131,13 @@ func goldenEvents(t *testing.T) map[string]Event {
 			Evidence: []string{"log.txt"}, Claim: "C1",
 		},
 		KindClaim: ClaimData{Action: ClaimActionTakeOver, ID: "C2", Holder: "h1", Prev: "C1", Sha: "abc", Reason: "stale"},
+		KindUsage: UsageData{
+			Source: "claude-code", Model: "claude-sonnet-5-6", Session: "s1", Agent: "a1", AgentType: "code-reviewer",
+			Tokens: UsageTokens{
+				Input: n(8), CacheRead: n(11571), CacheWrite: n(3), CacheWrite5m: n(6687), CacheWrite1h: n(2),
+				Output: n(410), Reasoning: n(100),
+			},
+		},
 	}
 	out := map[string]Event{}
 	for kind, p := range payloads {
@@ -169,8 +176,8 @@ func checkGolden(t *testing.T, name string, v any) {
 
 func TestGoldenJSON(t *testing.T) {
 	events := goldenEvents(t)
-	if len(events) != 14 {
-		t.Fatalf("%d kinds, want 14", len(events))
+	if len(events) != 15 {
+		t.Fatalf("%d kinds, want 15", len(events))
 	}
 	for kind, e := range events {
 		t.Run("event-"+kind, func(t *testing.T) { checkGolden(t, "event-"+kind, e) })
