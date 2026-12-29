@@ -3,6 +3,7 @@ package eventlog
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"time"
 )
 
@@ -26,6 +27,7 @@ const (
 	KindTrackerPush   = "tracker-push"
 	KindEval          = "eval"
 	KindClaim         = "claim"
+	KindUsage         = "usage"
 )
 
 // KnownKind reports whether eventlog understands kind.
@@ -34,7 +36,7 @@ func KnownKind(kind string) bool {
 	case KindCreated, KindTransition, KindField, KindCount,
 		KindFinding, KindFindingStatus, KindNote,
 		KindParent, KindExternal, KindTrackerSync, KindTrackerReport, KindTrackerPush,
-		KindEval, KindClaim:
+		KindEval, KindClaim, KindUsage:
 		return true
 	}
 	return false
@@ -313,4 +315,58 @@ type ClaimData struct {
 	Prev   string `json:"prev,omitempty"`
 	Sha    string `json:"sha,omitempty"`
 	Reason string `json:"reason,omitempty"`
+}
+
+// UsageData is the token usage of one model in one session or subagent. Source,
+// Model and Session are required. Tokens is the total so far on the task: a
+// later event with the same Key replaces the record whole. Compare two with
+// reflect.DeepEqual; == does not compile.
+type UsageData struct {
+	Source    string      `json:"source"`
+	Model     string      `json:"model"`
+	Session   string      `json:"session"`
+	Agent     string      `json:"agent,omitempty"`
+	AgentType string      `json:"agentType,omitempty"`
+	Tokens    UsageTokens `json:"tokens"`
+}
+
+// UsageTokens counts tokens; nil means "not reported". Input and Output are
+// required. The counts do not overlap, except Reasoning, which is part of
+// Output. Input excludes cached tokens: a writer whose harness counts them in
+// its input (Codex) must subtract them. CacheWrite is only for writes whose
+// lifetime the harness does not give. Compare two with reflect.DeepEqual; ==
+// does not compile.
+type UsageTokens struct {
+	_            [0]func() // makes == a compile error: it would compare addresses
+	Input        *int64    `json:"input"`
+	CacheRead    *int64    `json:"cacheRead,omitempty"`
+	CacheWrite   *int64    `json:"cacheWrite,omitempty"`
+	CacheWrite5m *int64    `json:"cacheWrite5m,omitempty"`
+	CacheWrite1h *int64    `json:"cacheWrite1h,omitempty"`
+	Output       *int64    `json:"output"`
+	Reasoning    *int64    `json:"reasoning,omitempty"`
+}
+
+// Total is the sum of every count but Reasoning. nil counts as 0, and the sum
+// stops at the largest int64.
+func (t UsageTokens) Total() int64 {
+	var sum int64
+	for _, c := range []*int64{t.Input, t.CacheRead, t.CacheWrite, t.CacheWrite5m, t.CacheWrite1h, t.Output} {
+		switch {
+		case c == nil:
+		case *c > 0 && sum > math.MaxInt64-*c:
+			return math.MaxInt64
+		default:
+			sum += *c
+		}
+	}
+	return sum
+}
+
+// UsageKey is what makes two usage events the same record.
+type UsageKey struct{ Source, Session, Agent, Model string }
+
+// Key returns d's UsageKey.
+func (d UsageData) Key() UsageKey {
+	return UsageKey{Source: d.Source, Session: d.Session, Agent: d.Agent, Model: d.Model}
 }

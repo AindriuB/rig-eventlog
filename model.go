@@ -60,6 +60,9 @@ type Task struct {
 	Skipped int `json:"skipped,omitempty"`
 	// Evals holds every eval in log order, superseded ones included.
 	Evals []Eval `json:"evals,omitempty"`
+	// Usage holds the latest usage record per UsageKey, in the order each key
+	// was first seen.
+	Usage []UsageData `json:"usage,omitempty"`
 	// Claim is the current claim, or nil.
 	Claim   *Claim    `json:"claim,omitempty"`
 	Created time.Time `json:"created"`
