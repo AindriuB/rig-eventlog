@@ -332,7 +332,10 @@ type UsageData struct {
 
 // UsageTokens counts tokens; nil means "not reported". Input and Output are
 // required. The counts do not overlap, except Reasoning, which is part of
-// Output. Compare two with reflect.DeepEqual; == does not compile.
+// Output. Input excludes cached tokens: a writer whose harness counts them in
+// its input (Codex) must subtract them. CacheWrite is only for writes whose
+// lifetime the harness does not give. Compare two with reflect.DeepEqual; ==
+// does not compile.
 type UsageTokens struct {
 	_            [0]func() // makes == a compile error: it would compare addresses
 	Input        *int64    `json:"input"`
